@@ -13,3 +13,7 @@ updates:
       major:
         patterns: ["*"]
         update-types: ["major"]
+    ignore:
+      # eslint-config-next's typescript-eslint caps TypeScript below 6.1.0
+      - dependency-name: "typescript"
+        versions: [">=6.1.0"]
