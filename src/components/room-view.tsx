@@ -358,6 +358,9 @@ const FELT_SURFACE: React.CSSProperties = {
 // Seats sit on an ellipse around the table, cards on a smaller ellipse on
 // the felt. Positions are percentages of the table wrapper, so the layout
 // scales with the viewport. The bottom slot (angle π/2) is the current user.
+// Seats and cards stack above the dealer's speech bubble and the centre stats,
+// so nothing transient can hide who voted what.
+const SEAT_LAYER = 20
 const seatAngle = (index: number, total: number) =>
   Math.PI / 2 + (2 * Math.PI * index) / total
 
@@ -366,6 +369,7 @@ const seatStyle = (angle: number): React.CSSProperties => ({
   left: `${50 + 60 * Math.cos(angle)}%`,
   top: `${50 + 86 * Math.sin(angle)}%`,
   transform: "translate(-50%, -50%)",
+  zIndex: SEAT_LAYER,
 })
 
 const cardStyle = (angle: number): React.CSSProperties => ({
@@ -373,6 +377,7 @@ const cardStyle = (angle: number): React.CSSProperties => ({
   left: `${50 + 37 * Math.cos(angle)}%`,
   top: `${50 + 33 * Math.sin(angle)}%`,
   transform: "translate(-50%, -50%)",
+  zIndex: SEAT_LAYER,
 })
 
 const ShareMenu = ({
@@ -1352,7 +1357,7 @@ export const RoomView = ({
               </div>
             </div>
 
-            {/* Centre content — above the cards so stats are never covered */}
+            {/* Centre content — the stats sit inside the card ring */}
             <div className="absolute inset-0 z-10 flex items-center justify-center px-[12%] pointer-events-none [&_*]:pointer-events-auto">
               <RoundControls
                 state={state}
@@ -1694,12 +1699,14 @@ export const RoomView = ({
           )}
         </AnimatePresence>
 
-        {/* Dealer announcements on mobile — the pixel dealer handles desktop */}
+        {/* Dealer announcements on mobile — the pixel dealer handles desktop.
+            Pinned over the header, never over the roster, so a reveal quip
+            can't hide anyone's vote. */}
         <AnimatePresence>
           {announcement && (
-            <div className="fixed inset-0 z-30 flex items-center justify-center pointer-events-none md:hidden">
+            <div className="fixed inset-x-0 top-3 z-50 flex justify-center px-3 pointer-events-none md:hidden">
               <motion.div
-                initial={{ scale: 0.6, opacity: 0, y: 24 }}
+                initial={{ scale: 0.8, opacity: 0, y: -24 }}
                 animate={{ scale: 1, opacity: 1, y: 0 }}
                 exit={{ scale: 0.92, opacity: 0, y: -16 }}
                 transition={{ type: "spring", stiffness: 320, damping: 22 }}
