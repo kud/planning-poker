@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion"
 import type { PresenceEvent } from "@/hooks/use-party-room"
 import { avatarUrl } from "@/lib/avatar"
+import { summarisePresence, type PresenceSummary } from "@/lib/presence"
 
 const welcomeConfetti = () => {
   import("canvas-confetti").then(({ default: confetti }) => {
@@ -36,12 +37,13 @@ const TOAST_STYLES = {
 }
 
 const PresenceToast = ({
-  presence,
+  summary,
   theme,
 }: {
-  presence: PresenceEvent
+  summary: PresenceSummary
   theme: Theme
 }) => {
+  const { latest: presence, title, detail } = summary
   const isJoin = presence.event === "join"
   const styles = TOAST_STYLES[theme]
   const reduceMotion = useReducedMotion()
@@ -80,10 +82,10 @@ const PresenceToast = ({
 
       <div className="flex flex-col leading-tight pr-1">
         <span className="text-sm font-semibold max-w-40 truncate">
-          {presence.name}
+          {title}
         </span>
         <span className={`text-[11px] ${styles.sub[presence.event]}`}>
-          {isJoin ? "joined the room" : "left the room"}
+          {detail}
         </span>
       </div>
 
@@ -103,18 +105,23 @@ const PresenceToast = ({
   )
 }
 
+// One pill however many people arrive: a stack would climb over the seats. It
+// sits over the header on mobile and beside the hand on desktop.
 export const PresenceToasts = ({
   events,
   theme,
 }: {
   events: PresenceEvent[]
   theme: Theme
-}) => (
-  <div className="fixed bottom-6 left-4 z-50 flex flex-col-reverse gap-2 pointer-events-none">
-    <AnimatePresence initial={false}>
-      {events.map((presence) => (
-        <PresenceToast key={presence.id} presence={presence} theme={theme} />
-      ))}
-    </AnimatePresence>
-  </div>
-)
+}) => {
+  const summary = summarisePresence(events)
+  return (
+    <div className="fixed inset-x-0 top-3 z-50 flex justify-center pointer-events-none md:inset-x-auto md:top-auto md:bottom-6 md:left-4">
+      <AnimatePresence initial={false}>
+        {summary && (
+          <PresenceToast key="presence" summary={summary} theme={theme} />
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
