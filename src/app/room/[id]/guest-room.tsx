@@ -13,17 +13,24 @@ type Props = { hostId: string; name: string; avatar: string }
 
 const emptySubscribe = () => () => {}
 
+const readOrCreate = (key: string) => {
+  const existing = localStorage.getItem(key)
+  if (existing) return existing
+  const value = crypto.randomUUID()
+  localStorage.setItem(key, value)
+  return value
+}
+
 // The private token that binds this browser's identity in the room. It is a
 // new key on purpose: the older `poker-client-*` value was broadcast as the
 // public id, so it cannot serve as a secret.
-const readOrCreateToken = (roomId: string) => {
-  const key = `poker-token-${roomId}`
-  const existing = localStorage.getItem(key)
-  if (existing) return existing
-  const token = crypto.randomUUID()
-  localStorage.setItem(key, token)
-  return token
-}
+const readOrCreateToken = (roomId: string) =>
+  readOrCreate(`poker-token-${roomId}`)
+
+// Sent so this build still works against a worker that has not been deployed
+// yet. The current worker drops it.
+const readOrCreateLegacyId = (roomId: string) =>
+  readOrCreate(`poker-client-${roomId}`)
 
 export const GuestRoom = ({ hostId, name, avatar }: Props) => {
   useEffect(() => {
@@ -35,13 +42,18 @@ export const GuestRoom = ({ hostId, name, avatar }: Props) => {
     () => readOrCreateToken(hostId),
     () => null,
   )
+  const legacyClientId = useSyncExternalStore(
+    emptySubscribe,
+    () => readOrCreateLegacyId(hostId),
+    () => null,
+  )
   const hostSecret = useSyncExternalStore(
     emptySubscribe,
     () => localStorage.getItem(`poker-host-${hostId}`),
     () => null,
   )
 
-  if (!token) {
+  if (!token || !legacyClientId) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <p className="text-muted-foreground animate-pulse">
@@ -57,6 +69,7 @@ export const GuestRoom = ({ hostId, name, avatar }: Props) => {
       name={name}
       avatar={avatar}
       token={token}
+      legacyClientId={legacyClientId}
       hostSecret={hostSecret ?? undefined}
     />
   )
@@ -67,12 +80,14 @@ const GuestRoomConnected = ({
   name,
   avatar,
   token,
+  legacyClientId,
   hostSecret,
 }: {
   roomId: string
   name: string
   avatar: string
   token: string
+  legacyClientId: string
   hostSecret?: string
 }) => {
   const {
@@ -126,6 +141,7 @@ const GuestRoomConnected = ({
     avatar,
     hostSecret,
     token,
+    legacyClientId,
   })
   const { copiedMode, copyCode, copyLink } = useShareRoom(roomId)
   const preferredDeckApplied = useRef(false)
