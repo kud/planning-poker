@@ -57,7 +57,12 @@ const uniqueName = (
   return `${name} (${n})`
 }
 
-type PersistedData = { state: RoomState; hostSecret: string | null }
+// `ids` marks a snapshot whose seats are keyed by token-derived ids.
+type PersistedData = {
+  state: RoomState
+  hostSecret: string | null
+  ids?: "derived"
+}
 
 // Per-connection data kept in the WebSocket attachment so it survives
 // hibernation wake-ups. The room itself lives in ctx.storage via `persist()`.
@@ -123,6 +128,18 @@ const freshState = (): RoomState => ({
   sessionStats: freshStats(),
 })
 
+// Seats saved under client-supplied ids can never be reclaimed, so they are
+// dropped once; topic, deck, history and the host stay.
+const withoutSeats = (state: RoomState): RoomState => ({
+  ...state,
+  participants: {},
+  pending: {},
+  revealed: false,
+  speaker: null,
+  spoken: [],
+  break: null,
+})
+
 const clampText = (value: unknown, max = MAX_TEXT_LEN) =>
   typeof value === "string" ? value.slice(0, max) : ""
 
@@ -163,7 +180,8 @@ export class PokerRoom extends Server {
   async onStart() {
     const saved = await this.ctx.storage.get<PersistedData>("room")
     if (saved) {
-      this.state = { ...freshState(), ...saved.state }
+      const state = { ...freshState(), ...saved.state }
+      this.state = saved.ids === "derived" ? state : withoutSeats(state)
       this.hostSecret = saved.hostSecret
     }
     const salt = await this.ctx.storage.get<string>("salt")
@@ -229,15 +247,16 @@ export class PokerRoom extends Server {
     })
     this.scheduleCleanup()
 
-    const claimsHost =
-      !!parsed.secret && (!this.hostSecret || parsed.secret === this.hostSecret)
+    // The proven host is never turned away, or a full room could lock it out.
+    const provenHost = !!parsed.secret && parsed.secret === this.hostSecret
+    const claimsHost = provenHost || (!!parsed.secret && !this.hostSecret)
     const existing = this.state.participants[clientId]
     const known = !!existing || !!this.state.pending[clientId]
     const identities =
       Object.keys(this.state.participants).length +
       Object.keys(this.state.pending).length
     if (
-      [...this.getConnections()].length > MAX_CONNECTIONS ||
+      (!provenHost && [...this.getConnections()].length > MAX_CONNECTIONS) ||
       (!known && !claimsHost && identities >= MAX_PARTICIPANTS)
     ) {
       this.reject(conn)
@@ -867,6 +886,16 @@ export class PokerRoom extends Server {
     // behaves as before.
     if (this.hasOtherLiveConnection(conn.id, clientId)) return
 
+    // Someone who leaves the queue gives up their place, so absent visitors
+    // never fill the room's identity limit.
+    if (this.state.pending[clientId]) {
+      const pending = { ...this.state.pending }
+      delete pending[clientId]
+      this.state = { ...this.state, pending }
+      this.broadcastState()
+      return
+    }
+
     const left = this.state.participants[clientId]
     if (!left) return
     const participants = { ...this.state.participants }
@@ -984,6 +1013,7 @@ export class PokerRoom extends Server {
     void this.ctx.storage.put<PersistedData>("room", {
       state: this.state,
       hostSecret: this.hostSecret,
+      ids: "derived",
     })
   }
 
@@ -1020,7 +1050,7 @@ export class PokerRoom extends Server {
   private broadcastAdmitted(msg: string, without: string[] = []) {
     for (const conn of this.getConnections<ConnState>()) {
       if (without.includes(conn.id)) continue
-      if (conn.state?.rejected || this.isGated(conn)) continue
+      if (!conn.state || conn.state.rejected || this.isGated(conn)) continue
       conn.send(msg)
     }
   }
@@ -1028,9 +1058,11 @@ export class PokerRoom extends Server {
   private broadcastState() {
     this.persist()
     for (const conn of this.getConnections<ConnState>()) {
-      if (conn.state?.rejected) continue
+      // A socket still inside onConnect has no identity yet; it gets the state
+      // from the broadcast that follows its own admission.
+      if (!conn.state || conn.state.rejected) continue
       if (this.isGated(conn)) {
-        const clientId = conn.state?.clientId ?? ""
+        const clientId = conn.state.clientId
         conn.send(
           JSON.stringify({
             type: "waiting",
@@ -1039,7 +1071,7 @@ export class PokerRoom extends Server {
         )
         continue
       }
-      const projected = projectState(this.state, conn.state?.clientId)
+      const projected = projectState(this.state, conn.state.clientId)
       conn.send(
         JSON.stringify({ type: "state", state: projected } satisfies Message),
       )

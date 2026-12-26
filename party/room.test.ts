@@ -78,9 +78,9 @@ type Room = InstanceType<typeof PokerRoom> & {
   conns: Map<string, FakeConn>
 }
 
-const makeRoom = async () => {
+const makeRoom = async (storage = fakeStorage()) => {
   const room = new PokerRoom(
-    { storage: fakeStorage() } as never,
+    { storage } as never,
     {} as never,
   ) as Room
   await room.onStart()
@@ -197,6 +197,50 @@ describe("identity bound to a private token", () => {
   })
 })
 
+describe("seats saved before ids were derived from tokens", () => {
+  const legacySnapshot = {
+    hostSecret: HOST_SECRET,
+    state: {
+      revealed: true,
+      participants: {
+        "old-public-id": {
+          id: "old-public-id",
+          name: "Ghost",
+          avatar: "",
+          vote: "8",
+        },
+      },
+      pending: {
+        "old-pending-id": { id: "old-pending-id", name: "Q", avatar: "" },
+      },
+      history: [{ id: "h1", title: "Story", url: null, estimate: "3", at: 1 }],
+    },
+  }
+
+  it("drops them once and keeps the host and the history", async () => {
+    const storage = fakeStorage()
+    await storage.put("room", legacySnapshot)
+    const upgraded = await makeRoom(storage)
+    const host = await connect(upgraded, {
+      token: HOST_TOKEN,
+      hostSecret: HOST_SECRET,
+      name: "Host",
+    })
+
+    const state = lastState(host)
+    expect(Object.keys(state.participants)).toEqual([welcomeId(host)])
+    expect(state.participants[welcomeId(host)].isHost).toBe(true)
+    expect(state.pending).toEqual({})
+    expect(state.revealed).toBe(false)
+    expect(state.history).toHaveLength(1)
+
+    // Seats saved by this worker survive the next wake-up.
+    const woken = await makeRoom(storage)
+    const alice = await connect(woken, { token: TOKEN_A, name: "Alice" })
+    expect(Object.keys(lastState(alice).participants)).toHaveLength(2)
+  })
+})
+
 describe("approval gate", () => {
   const setUp = async () => {
     const host = await connect(room, {
@@ -242,6 +286,29 @@ describe("approval gate", () => {
     send(room, bob, { type: "vote", value: "3" })
     expect(lastState(host).participants[welcomeId(bob)]).toBeUndefined()
   })
+
+  it("removes someone from the queue when their last socket closes", async () => {
+    const { host, bob } = await setUp()
+    const secondTab = await connect(room, { token: TOKEN_B, name: "Bob" })
+    const bobId = welcomeId(bob)
+
+    room.conns.delete(bob.id)
+    room.onClose(bob as never)
+    expect(lastState(host).pending[bobId]).toBeDefined()
+
+    room.conns.delete(secondTab.id)
+    room.onClose(secondTab as never)
+    expect(lastState(host).pending[bobId]).toBeUndefined()
+  })
+
+  it("sends nothing to a socket that has no identity yet", async () => {
+    const { host, alice } = await setUp()
+    const connecting = makeConn()
+    room.conns.set(connecting.id, connecting)
+    send(room, alice, { type: "react", emoji: "👋" })
+    send(room, host, { type: "reveal" })
+    expect(connecting.sent).toEqual([])
+  })
 })
 
 describe("room limits", () => {
@@ -251,6 +318,27 @@ describe("room limits", () => {
     const extra = await connect(room, { token: TOKEN_A, name: "Alice" })
     expect(extra.sent).toEqual([{ type: "rejected", reason: "room-full" }])
     expect(extra.closed?.code).toBe(4008)
+  })
+
+  it("lets the proven host in when every connection is taken", async () => {
+    const hostParams = {
+      token: HOST_TOKEN,
+      hostSecret: HOST_SECRET,
+      name: "Host",
+    }
+    await connect(room, hostParams)
+    for (let i = 1; i < MAX_CONNECTIONS; i++)
+      await connect(room, { token: TOKEN_A, name: "Alice" })
+
+    const hostAgain = await connect(room, hostParams)
+    expect(hostAgain.closed).toBeNull()
+
+    const stranger = await connect(room, {
+      token: TOKEN_B,
+      hostSecret: "not-the-host-secret-00000",
+      name: "Stranger",
+    })
+    expect(stranger.closed?.code).toBe(4008)
   })
 
   it("turns away new identities beyond the participant cap but lets known ones back in", async () => {
