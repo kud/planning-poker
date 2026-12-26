@@ -236,6 +236,10 @@ const PixelDealerInner = ({
 
   const bubble = announcement ?? chat
 
+  // The bubble sits under the seats and cards (see SEAT_LAYER in room-view).
+  // Where the margin beside the table is wide enough it opens outward, away
+  // from the felt; otherwise it opens upward, narrow enough to stop short of the card ring.
+
   return (
     <div className="absolute -left-[19%] -bottom-[4%] z-10 flex flex-col items-start pointer-events-none">
       <AnimatePresence mode="wait">
@@ -246,22 +250,22 @@ const PixelDealerInner = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.9 }}
             transition={{ type: "spring", stiffness: 340, damping: 24 }}
-            className="absolute bottom-full mb-3 w-80"
+            className="absolute bottom-full left-0 mb-10 w-44 min-[1280px]:mb-3 min-[1280px]:left-auto min-[1280px]:right-0 min-[1280px]:w-64"
           >
-            <div className="rounded-2xl border border-yellow-500/40 bg-[#10131f]/95 backdrop-blur-md px-5 py-3.5 shadow-[0_10px_32px_rgba(0,0,0,0.5),0_0_18px_rgba(234,179,8,0.18)]">
+            <div className="rounded-2xl border border-yellow-500/40 bg-[#10131f]/95 backdrop-blur-md px-4 py-3 shadow-[0_10px_32px_rgba(0,0,0,0.5),0_0_18px_rgba(234,179,8,0.18)]">
               <div className="flex items-start gap-3">
-                <span className="text-3xl leading-none">{bubble.emoji}</span>
+                <span className="text-2xl leading-none">{bubble.emoji}</span>
                 <div className="min-w-0">
-                  <p className="text-base font-semibold text-yellow-100 leading-snug">
+                  <p className="text-sm font-semibold text-yellow-100 leading-snug">
                     {bubble.title}
                   </p>
-                  <p className="text-sm text-yellow-200/70 italic leading-snug mt-1">
+                  <p className="text-xs text-yellow-200/70 italic leading-snug mt-1">
                     {bubble.sub}
                   </p>
                 </div>
               </div>
             </div>
-            <div className="absolute -bottom-1 left-7 w-2.5 h-2.5 rotate-45 border-b border-r border-yellow-500/40 bg-[#10131f]" />
+            <div className="absolute -bottom-1 left-7 min-[1280px]:left-auto min-[1280px]:right-7 w-2.5 h-2.5 rotate-45 border-b border-r border-yellow-500/40 bg-[#10131f]" />
           </motion.div>
         )}
       </AnimatePresence>

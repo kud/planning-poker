@@ -14,6 +14,7 @@ import {
   AnimatePresence,
   useReducedMotion,
   MotionConfig,
+  type MotionStyle,
 } from "framer-motion"
 import {
   Monitor,
@@ -356,16 +357,33 @@ const FELT_SURFACE: React.CSSProperties = {
 }
 
 // Seats sit on an ellipse around the table, cards on a smaller ellipse on
-// the felt. Positions are percentages of the table wrapper, so the layout
-// scales with the viewport. The bottom slot (angle π/2) is the current user.
+// the felt. Positions are relative to the table wrapper, so the layout scales
+// with the viewport. The bottom slot (angle π/2) is the current user.
+// Vertically a seat sits a fixed distance outside the felt: an avatar does not
+// shrink with the table, so a percentage alone would push it out of view.
+// Seats and cards stack above the dealer's speech bubble and the centre stats,
+// so nothing transient can hide who voted what.
+const SEAT_LAYER = 20
+const SEAT_OUTSET_PX = 36
+// Room above and below the felt for both seat rows, so the table shrinks on a
+// short screen rather than clipping them.
+const SEATS_HEIGHT_PX = 2 * SEAT_OUTSET_PX + 74
+const TABLE_RATIO = 640 / 268
+const TABLE_WIDTH = `min(640px, 74vw, max(420px, (100cqh - ${SEATS_HEIGHT_PX}px) * ${TABLE_RATIO}))`
 const seatAngle = (index: number, total: number) =>
   Math.PI / 2 + (2 * Math.PI * index) / total
 
-const seatStyle = (angle: number): React.CSSProperties => ({
+// Seats are motion elements, which overwrite `transform` when they animate
+// their scale, so they are centred with `x` and `y` instead.
+const seatStyle = (angle: number): MotionStyle => ({
   position: "absolute",
   left: `${50 + 60 * Math.cos(angle)}%`,
-  top: `${50 + 86 * Math.sin(angle)}%`,
-  transform: "translate(-50%, -50%)",
+  top: `calc(50% + (50% + ${SEAT_OUTSET_PX}px) * ${Math.sin(angle)})`,
+  // Seats beyond the table edge would otherwise shrink to their name's width.
+  width: "max-content",
+  x: "-50%",
+  y: "-50%",
+  zIndex: SEAT_LAYER,
 })
 
 const cardStyle = (angle: number): React.CSSProperties => ({
@@ -373,6 +391,7 @@ const cardStyle = (angle: number): React.CSSProperties => ({
   left: `${50 + 37 * Math.cos(angle)}%`,
   top: `${50 + 33 * Math.sin(angle)}%`,
   transform: "translate(-50%, -50%)",
+  zIndex: SEAT_LAYER,
 })
 
 const ShareMenu = ({
@@ -1207,7 +1226,7 @@ export const RoomView = ({
         )}
 
         {/* Table area */}
-        <main className="flex-1 relative flex items-center justify-center overflow-hidden">
+        <main className="flex-1 relative flex items-center justify-center overflow-hidden [container-type:size]">
           <AnimatePresence>
             {state.timer && !state.revealed && (
               <div className="pointer-events-none absolute inset-x-0 top-4 z-30 flex justify-center">
@@ -1311,7 +1330,7 @@ export const RoomView = ({
             ref={tableRef}
             data-tour="table"
             className="relative hidden md:block"
-            style={{ width: "min(640px, 74vw)", aspectRatio: "640 / 268" }}
+            style={{ width: TABLE_WIDTH, aspectRatio: TABLE_RATIO }}
           >
             <PixelDealer
               announcement={announcement}
@@ -1352,7 +1371,7 @@ export const RoomView = ({
               </div>
             </div>
 
-            {/* Centre content — above the cards so stats are never covered */}
+            {/* Centre content — the stats sit inside the card ring */}
             <div className="absolute inset-0 z-10 flex items-center justify-center px-[12%] pointer-events-none [&_*]:pointer-events-auto">
               <RoundControls
                 state={state}
@@ -1379,8 +1398,8 @@ export const RoomView = ({
                         revealed={state.revealed}
                         index={i}
                         dealFrom={{
-                          x: 95 * Math.cos(seatAngle(i, seated.length)),
-                          y: 150 * Math.sin(seatAngle(i, seated.length)),
+                          x: 40 * Math.cos(seatAngle(i, seated.length)),
+                          y: 20 * Math.sin(seatAngle(i, seated.length)),
                         }}
                       />
                     </div>
@@ -1694,12 +1713,14 @@ export const RoomView = ({
           )}
         </AnimatePresence>
 
-        {/* Dealer announcements on mobile — the pixel dealer handles desktop */}
+        {/* Dealer announcements on mobile — the pixel dealer handles desktop.
+            Pinned over the header, never over the roster, so a reveal quip
+            can't hide anyone's vote. */}
         <AnimatePresence>
           {announcement && (
-            <div className="fixed inset-0 z-30 flex items-center justify-center pointer-events-none md:hidden">
+            <div className="fixed inset-x-0 top-3 z-50 flex justify-center px-3 pointer-events-none md:hidden">
               <motion.div
-                initial={{ scale: 0.6, opacity: 0, y: 24 }}
+                initial={{ scale: 0.8, opacity: 0, y: -24 }}
                 animate={{ scale: 1, opacity: 1, y: 0 }}
                 exit={{ scale: 0.92, opacity: 0, y: -16 }}
                 transition={{ type: "spring", stiffness: 320, damping: 22 }}
