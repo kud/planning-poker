@@ -26,7 +26,7 @@ const VALUES = ["1", "2", "3", "5", "8", "13"]
 
 NAMES.slice(0, count).forEach((name) => {
   const ws = new WebSocket(
-    `${host}/parties/main/${room.toUpperCase()}?clientId=crew-${name}&name=${name}&avatar=${name}`,
+    `${host}/parties/main/${room.toUpperCase()}?token=${crypto.randomUUID()}&name=${name}&avatar=${name}`,
   )
   let lastRevealed = null
   const vote = () =>

@@ -12,6 +12,7 @@ import {
   Snack,
 } from "@/lib/types"
 import { freshStats } from "@/lib/session-stats"
+import { INITIAL_SEAT, nextSeat, socketClosed, type Seat } from "@/lib/room-seat"
 
 export type ConnectionStatus = "connecting" | "connected" | "reconnecting"
 
@@ -84,7 +85,12 @@ type Options = {
   name: string
   avatar: string
   hostSecret?: string
-  clientId: string
+  // Private identity token. Never shown to anyone else: the server derives
+  // this client's public id from it and announces that id in `welcome`.
+  token: string
+  // The public id older builds chose for themselves. Only a worker that
+  // predates `welcome` reads it; see `nextSeat`.
+  legacyClientId: string
 }
 
 export const usePartyRoom = ({
@@ -92,9 +98,17 @@ export const usePartyRoom = ({
   name,
   avatar,
   hostSecret,
-  clientId,
+  token,
+  legacyClientId,
 }: Options) => {
   const [state, setState] = useState<RoomState | null>(null)
+  const [seat, setSeat] = useState<Seat>(INITIAL_SEAT)
+  // Read inside socket handlers, which run before React re-renders.
+  const seatRef = useRef<Seat>(INITIAL_SEAT)
+  const updateSeat = (next: Seat) => {
+    seatRef.current = next
+    setSeat(next)
+  }
   const [status, setStatus] = useState<ConnectionStatus>("connecting")
   const hasConnected = useRef(false)
   const [reactions, setReactions] = useState<Reaction[]>([])
@@ -116,8 +130,11 @@ export const usePartyRoom = ({
   const socket = usePartySocket({
     host: PARTYKIT_HOST,
     room: roomId,
+    // A room that turned this client away stays closed: no reconnect loop.
+    enabled: seat.gate !== "room-full",
     query: {
-      clientId,
+      token,
+      clientId: legacyClientId,
       name,
       avatar,
       ...(hostSecret ? { hostSecret } : {}),
@@ -127,6 +144,7 @@ export const usePartyRoom = ({
       setStatus("connected")
     },
     onClose() {
+      updateSeat(socketClosed(seatRef.current))
       setStatus(hasConnected.current ? "reconnecting" : "connecting")
     },
     onMessage(e: MessageEvent) {
@@ -136,7 +154,11 @@ export const usePartyRoom = ({
       } catch {
         return
       }
+      updateSeat(nextSeat(seatRef.current, msg, legacyClientId))
       if (msg.type === "state") setState(normalizeState(msg.state))
+      if (msg.type === "waiting") setState(null)
+      if (msg.type === "rejected") return
+      const clientId = seatRef.current.selfId
       if (msg.type === "reaction") {
         const id = ++reactionId.current
         setReactions((current) => [
@@ -226,6 +248,8 @@ export const usePartyRoom = ({
 
   return {
     state,
+    selfId: seat.selfId,
+    gate: seat.gate,
     status,
     connected: status === "connected",
     reactions,
